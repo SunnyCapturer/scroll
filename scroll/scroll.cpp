@@ -1,104 +1,237 @@
-ï»¿// scroll.cpp : This file contains the 'main' function. Program execution begins and ends there.
-//
-
-
-#include <windows.h>          #include <windows.h>           // Windows API å¿…éœ€çš„å¤´æ–‡ä»¶
+#include <UIAutomation.h>
+#include <windows.h>
 #include <iostream>
-#include <fstream>
-#include <string>
-#include <oleacc.h>            // ç”¨äº UI Automation
-#include <UIAutomationCore.h>  // UI Automation æ ¸å¿ƒ
-#include <UIAutomation.h>      // UI Automation é¡¶å±‚å¤´æ–‡ä»¶
+#include <dwmapi.h>
 
-// ä½ çš„ä»£ç ...
+#pragma comment(lib, "dwmapi.lib")
 
-
-// æ£€æŸ¥çª—å£æ˜¯å¦æ»šåŠ¨åˆ°åº•éƒ¨
-bool IsScrolledToBottomWithUIAutomation(HWND hWnd) {
+// ³õÊ¼»¯ UI Automation
+IUIAutomation* InitializeUIAutomation() {
     IUIAutomation* automation = nullptr;
-    IUIAutomationElement* rootElement = nullptr;
-    IUIAutomationScrollPattern* scrollPattern = nullptr;
-
-    // åˆå§‹åŒ– UI Automation
-    if (FAILED(CoInitializeEx(NULL, COINIT_MULTITHREADED))) {
-        return false;
+    HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(hr)) {
+        std::wcout << L"³õÊ¼»¯ COM Ê§°Ü¡£" << std::endl;
+        return nullptr;
     }
-
-    HRESULT hr = CoCreateInstance(CLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER, IID_IUIAutomation, (void**)&automation);
+    hr = CoCreateInstance(CLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER, IID_IUIAutomation, (void**)&automation);
     if (FAILED(hr) || !automation) {
+        std::wcout << L"´´½¨ UIAutomation ÊµÀıÊ§°Ü¡£" << std::endl;
         CoUninitialize();
-        return false;
+        return nullptr;
     }
+    return automation;
+}
 
-    // ä»çª—å£å¥æŸ„è·å– UI Automation å…ƒç´ 
-    hr = automation->ElementFromHandle(hWnd, &rootElement);
-    if (FAILED(hr) || !rootElement) {
-        automation->Release();
-        CoUninitialize();
-        return false;
+// »ñÈ¡´°¿Ú±êÌâÀ¸ÄÚÈİ
+std::wstring GetWindowTitle(HWND hWnd) {
+    const int maxTitleLength = 256;
+    wchar_t title[maxTitleLength];
+    GetWindowTextW(hWnd, title, maxTitleLength);
+    return std::wstring(title);
+}
+
+// »æÖÆºìÉ«±ß¿ò
+void DrawRedFrame(HWND hwnd, RECT rect) {
+    HDC hdc = GetWindowDC(hwnd);  // »ñÈ¡´°¿ÚÉè±¸ÉÏÏÂÎÄ
+    if (hdc) {
+        // ÉèÖÃºìÉ«±ÊË¢
+        HPEN redPen = CreatePen(PS_SOLID, 3, RGB(255, 0, 0));
+        HPEN oldPen = (HPEN)SelectObject(hdc, redPen);
+
+        // »æÖÆ¾ØĞÎ±ß¿ò
+        Rectangle(hdc, rect.left, rect.top, rect.right, rect.bottom);
+
+        // »Ö¸´Ô­Ê¼µÄ±ÊË¢
+        SelectObject(hdc, oldPen);
+        DeleteObject(redPen);
+
+        ReleaseDC(hwnd, hdc);  // ÊÍ·ÅÉè±¸ÉÏÏÂÎÄ
     }
+}
 
-    // æŸ¥æ‰¾æ»šåŠ¨æ¨¡å¼ï¼ˆScrollPatternï¼‰
-    hr = rootElement->GetCurrentPatternAs(UIA_ScrollPatternId, IID_PPV_ARGS(&scrollPattern));
+// ´òÓ¡µ±Ç°´°¿ÚµÄÏêÏ¸ĞÅÏ¢£¨°üÀ¨±êÌâºÍ¹â±êÎ»ÖÃ£©
+void PrintWindowDetails(HWND hWnd, POINT cursorPos) {
+    if (!hWnd) return;
+
+
+
+
+    // »ñÈ¡´°¿Ú±êÌâ
+    std::wstring windowTitle = GetWindowTitle(hWnd);
+    std::wcout << L"´°¿Ú±êÌâ: " << windowTitle << std::endl;
+
+    // ´òÓ¡µ±Ç°¹â±êÎ»ÖÃ
+    std::wcout << L"µ±Ç°¹â±êÎ»ÖÃ: (" << cursorPos.x << L", " << cursorPos.y << L")" << std::endl;
+
+
+    // »ñÈ¡´°¿Ú±ß½ç¾ØĞÎ
+    RECT rect;
+    //GetWindowRect(hWnd, &rect);
+    DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(RECT));
+    // ´òÓ¡ÏêÏ¸ĞÅÏ¢£º¿Ø¼şÀàĞÍºÍ±ß½ç¾ØĞÎ
+    std::wcout << L"rect ±ß½ç¾ØĞÎ: (" << rect.left << L", "
+        << rect.top << L", " << rect.right - rect.left << L" * "
+        << rect.bottom - rect.top << L")" << std::endl;
+    
+}
+
+// ´òÓ¡ÔªËØµÄÏêÏ¸ĞÅÏ¢
+void PrintElementDetails(IUIAutomationElement* element) {
+    if (!element) return;
+
+    // »ñÈ¡¿Ø¼şÀàĞÍ
+    CONTROLTYPEID controlType;
+    element->get_CurrentControlType(&controlType);
+
+    // »ñÈ¡¿Ø¼şµÄ±ß½ç¾ØĞÎ
+    RECT boundingRect;
+    element->get_CurrentBoundingRectangle(&boundingRect);
+
+    // ´òÓ¡ÏêÏ¸ĞÅÏ¢£º¿Ø¼şÀàĞÍºÍ±ß½ç¾ØĞÎ
+    std::wcout << L"¿Ø¼şÀàĞÍ: " << controlType
+        << L", ±ß½ç¾ØĞÎ: (" << boundingRect.left << L", "
+        << boundingRect.top << L", " << boundingRect.right - boundingRect.left << L" * "
+        << boundingRect.bottom - boundingRect.top << L")" << std::endl;
+}
+
+// µİ¹é´òÓ¡ÔªËØµÄ×ÓÔªËØ
+void PrintChildElements(IUIAutomation* automation, IUIAutomationElement* element) {
+    if (!automation || !element) return;
+
+    // ´´½¨Ê÷±éÀúÆ÷
+    IUIAutomationTreeWalker* treeWalker = nullptr;
+    automation->get_ControlViewWalker(&treeWalker);
+
+    if (treeWalker) {
+        IUIAutomationElement* child = nullptr;
+        treeWalker->GetFirstChildElement(element, &child);
+        while (child) {
+            PrintElementDetails(child);
+
+            // µİ¹é´òÓ¡µ±Ç°×ÓÔªËØµÄ×ÓÔªËØ
+            PrintChildElements(automation, child);
+
+            IUIAutomationElement* next = nullptr;
+            treeWalker->GetNextSiblingElement(child, &next);
+            child->Release();
+            child = next;
+        }
+        treeWalker->Release();
+    }
+}
+
+// ´°¿ÚÏòÏÂ¹ö¶¯µÄ¹¦ÄÜ
+bool ScrollWindowDown(IUIAutomationElement* rootElement) {
+    if (!rootElement) return false;
+
+    IUIAutomationScrollPattern* scrollPattern = nullptr;
+    HRESULT hr = rootElement->GetCurrentPatternAs(UIA_ScrollPatternId, IID_PPV_ARGS(&scrollPattern));
+
     if (SUCCEEDED(hr) && scrollPattern) {
         double verticalPercent = 0;
         scrollPattern->get_CurrentVerticalScrollPercent(&verticalPercent);
 
-        // åˆ¤æ–­æ»šåŠ¨æ¡æ˜¯å¦å·²ç»åˆ°è¾¾åº•éƒ¨
-        if (verticalPercent >= 100.0) {  // 100% è¡¨ç¤ºå·²ç»åˆ°è¾¾åº•éƒ¨
-            scrollPattern->Release();
-            rootElement->Release();
-            automation->Release();
-            CoUninitialize();
-            return true;
+        while (verticalPercent < 100.0) {
+            scrollPattern->Scroll(ScrollAmount_LargeIncrement, ScrollAmount_NoAmount);
+            scrollPattern->get_CurrentVerticalScrollPercent(&verticalPercent);
+            std::wcout << L"ÏòÏÂ¹ö¶¯, µ±Ç°¹ö¶¯°Ù·Ö±È: " << verticalPercent << L"%" << std::endl;
+
+            if (verticalPercent >= 100.0) {
+                std::wcout << L"µ½´ï´°¿Úµ×²¿¡£" << std::endl;
+                scrollPattern->Release();
+                return true;
+            }
+
+            Sleep(500);  // ÔÚ¹ö¶¯Ö®¼ä¼ÓÈëÑÓ³Ù
         }
 
         scrollPattern->Release();
     }
 
-    rootElement->Release();
-    automation->Release();
-    CoUninitialize();
     return false;
 }
 
-void SimulateMouseWheelDown(HWND hWnd) {
-    // æ»šåŠ¨é‡ï¼Œæ­£å€¼è¡¨ç¤ºå‘ä¸Šæ»šåŠ¨ï¼Œè´Ÿå€¼è¡¨ç¤ºå‘ä¸‹æ»šåŠ¨
-    int wheel = 120;
+#include <cwctype>  // for iswdigit
+using namespace std;
 
-    // åˆ›å»ºä¸€ä¸ªMOUSEEVENTF_WHEELäº‹ä»¶çš„å‚æ•°
-    INPUT input = { 0 };
-    input.type = INPUT_MOUSE;
-    input.mi.dx = 0; // Xä½ç½®
-    input.mi.dy = 0; // Yä½ç½®
-    input.mi.mouseData = wheel * -1; // å‘ä¸‹æ»šåŠ¨
-    input.mi.dwFlags = MOUSEEVENTF_WHEEL;
-    input.mi.time = 0;
-    input.mi.dwExtraInfo = 0;
+int main() {
 
-    // å‘é€äº‹ä»¶
-    SendInput(1, &input, sizeof(INPUT));
-}
+    SetConsoleCP(936);
+    SetConsoleCP(936);
+    //SetConsoleOutputCP(437);                           // ÉèÖÃÖÕ¶ËÊä³ö´úÂëÒ³Îª UTF-8£¬ ÕâÁ½ĞĞ²»ÍÆ¼ö¿ªÆô
+    //SetConsoleCP(CP_UTF8);
+    //SetConsoleOutputCP(CP_UTF8);                           // ÉèÖÃÖÕ¶ËÊä³ö´úÂëÒ³Îª UTF-8£¬ ÕâÁ½ĞĞ²»ÍÆ¼ö¿ªÆô
 
-int main()
-{
-    HWND hwnd = (HWND)0x00090A3E6; // notepad++ 0x00030F3C    chrome-0x00090A3E6;  // Replace with the correct handle
-    //if (!IsWindow(hwnd)) {
-    //    std::cerr << "Invalid window handle!" << std::endl;
-    //    return 1;
-    //}
+    wcin.imbue(locale(locale(), "", LC_CTYPE));    // ½â¾ö wcin ÔÚÖÕ¶ËÉÏÊäÈëÖĞÎÄ£¬Êµ¼Ê°´ÕÕ GBK ±àÂëÂ¼Èë
+    wcout.imbue(locale(locale(), "", LC_CTYPE));   // ½â¾ö wcout Êä³ö²»ÏÔÊ¾ÖĞÎÄ£» »òÌæ»»Îª wcout.imbue(locale("chs"));
 
-    while (true) {
-        SimulateMouseWheelDown(hwnd);
-         //SendMessage(hwnd, WM_VSCROLL, SB_PAGEDOWN, 0);
-        Sleep(100); // Wait for the scroll to complete
+    const UINT consoleCP = GetConsoleCP();
+    const UINT consoleOutputCP = GetConsoleOutputCP();
+    wcout << L"Console Input Code Page(´úÂëÒ³): " << consoleCP << endl;
+    wcout << L"Console Output Code Page(´úÂëÒ³): " << consoleOutputCP << endl << endl;
 
-        // æ£€æŸ¥æ˜¯å¦æ»šåŠ¨åˆ°åº•éƒ¨
-        if (IsScrolledToBottomWithUIAutomation(hwnd)) {
-            std::wcout << L"Scroll Complete to bottom.";
-            break; // é€€å‡ºå¾ªç¯
-        }
+
+
+    // ²½Öè 1£º³õÊ¼»¯ UI Automation
+    IUIAutomation* automation = InitializeUIAutomation();
+    if (!automation) {
+        return -1;
     }
 
-    std::cout << "Hello World!\n";
+    POINT prevCursorPos = { 0 };  // ´æ´¢ÏÈÇ°µÄ¹â±êÎ»ÖÃ
+
+    while (true) {
+        // ²½Öè 2£º»ñÈ¡µ±Ç°¹â±êÎ»ÖÃ
+        POINT cursorPos;
+        GetCursorPos(&cursorPos);
+
+        // ¼ì²é¹â±êÎ»ÖÃÊÇ·ñ¸Ä±ä
+        if (cursorPos.x != prevCursorPos.x || cursorPos.y != prevCursorPos.y) {
+            prevCursorPos = cursorPos;  // ¸üĞÂ´æ´¢µÄÎ»ÖÃ
+
+            std::wcout << L"-------------------------------------" << std::endl;
+
+            // ²½Öè 3£º´Ó¹â±êÎ»ÖÃ»ñÈ¡´°¿Ú¾ä±ú
+            HWND hWnd = WindowFromPoint(cursorPos);
+            if (!hWnd) {
+                std::wcout << L"ÎŞ·¨´Ó¹â±êÎ»ÖÃ»ñÈ¡´°¿Ú¡£" << std::endl;
+                continue;
+            }
+
+            // ²½Öè 4£º´òÓ¡µ±Ç°´°¿Ú±êÌâºÍ¹â±êÎ»ÖÃ
+            PrintWindowDetails(hWnd, cursorPos);
+
+            // ²½Öè 5£º´Ó´°¿Ú¾ä±ú»ñÈ¡¸ùÔªËØ
+            IUIAutomationElement* rootElement = nullptr;
+            HRESULT hr = automation->ElementFromHandle(hWnd, &rootElement);
+            if (FAILED(hr) || !rootElement) {
+                std::wcout << L"ÎŞ·¨´Ó´°¿Ú¾ä±ú»ñÈ¡ UI ÔªËØ¡£" << std::endl;
+                continue;
+            }
+
+            // ²½Öè 6£º´òÓ¡´°¿ÚµÄ×ÓÔªËØ£¨ÀàĞÍºÍ´óĞ¡£©
+            std::wcout << L"´òÓ¡´°¿Ú (" << cursorPos.x << L", " << cursorPos.y << L") µÄ×ÓÔªËØ:" << std::endl;
+            PrintChildElements(automation, rootElement);
+
+            
+
+            // ²½Öè 7£º»æÖÆºì¿ò
+            //DrawRedFrame(hWnd, rect);
+
+            // ²½Öè 8£º³¢ÊÔÏòÏÂ¹ö¶¯´°¿Ú
+            //std::wcout << L"³¢ÊÔÏòÏÂ¹ö¶¯´°¿Ú..." << std::endl;
+            //if (!ScrollWindowDown(rootElement)) {
+            //    std::wcout << L"¹ö¶¯Ê§°Ü»ò²»Ö§³Ö¹ö¶¯¡£" << std::endl;
+            //}
+
+            // ÇåÀí
+            rootElement->Release();
+        }
+
+        Sleep(1000);  // Ğ¡ÑÓ³Ù£¬¼õÉÙ CPU Ê¹ÓÃÂÊ
+    }
+
+    automation->Release();
+    CoUninitialize();
+    return 0;
 }
